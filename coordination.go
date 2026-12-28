@@ -432,7 +432,7 @@ func (s *Server) handleSemaphore(w http.ResponseWriter, r *http.Request, ctx con
 			return err
 		}
 		writeJSON(w, http.StatusCreated, map[string]any{
-			"name":          name,
+			"name": name,
 			// 凭证里带的是完整 slotID（含租户与 primitive 前缀），拿别人的凭证重放会被前缀校验拦住。
 			"permit_id":     coordinationCredential(permit.SlotID(), permit.OwnerID()),
 			"slot_id":       permit.SlotID(),
@@ -874,4 +874,3 @@ func (s *Server) handleRateLimit(w http.ResponseWriter, r *http.Request, ctx con
 		return newErrCoordination(http.StatusNotFound, "not_found", "unknown ratelimit action: "+action)
 	}
 }
-

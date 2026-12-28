@@ -27,13 +27,13 @@ import (
 // 这里没有复用 admin.Service 本身，是因为它按 namespace 绑定一个 Handler，
 // 而本服务需要"一个端口服务任意租户"，租户集合是动态的。
 type Server struct {
-	store    storage.Storage
-	key      *tenantKey
-	limits   *limiters
-	options  storage_lock.StorageLockOptions
-	trusted  []*net.IPNet
-	maxBody  int64
-	logger   *slog.Logger
+	store     storage.Storage
+	key       *tenantKey
+	limits    *limiters
+	options   storage_lock.StorageLockOptions
+	trusted   []*net.IPNet
+	maxBody   int64
+	logger    *slog.Logger
 	nowFn     func() time.Time
 	healthFn  func() error
 	endpoints *endpointRegistry
@@ -233,16 +233,16 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 }
 
 type lockView struct {
-	LockID          string    `json:"lock_id"`
-	OwnerID         string    `json:"owner_id,omitempty"`
-	Held            bool      `json:"held"`
-	ReadLock        bool      `json:"read_lock,omitempty"`
-	LockCount       int       `json:"lock_count,omitempty"`
-	Version         uint64    `json:"version,omitempty"`
-	LeaseExpire     time.Time `json:"lease_expire,omitempty"`
-	RemainingLease  string    `json:"remaining_lease,omitempty"`
-	WriteIntentOwn  string    `json:"write_intent_owner,omitempty"`
-	Waiters         int       `json:"waiters,omitempty"`
+	LockID         string    `json:"lock_id"`
+	OwnerID        string    `json:"owner_id,omitempty"`
+	Held           bool      `json:"held"`
+	ReadLock       bool      `json:"read_lock,omitempty"`
+	LockCount      int       `json:"lock_count,omitempty"`
+	Version        uint64    `json:"version,omitempty"`
+	LeaseExpire    time.Time `json:"lease_expire,omitempty"`
+	RemainingLease string    `json:"remaining_lease,omitempty"`
+	WriteIntentOwn string    `json:"write_intent_owner,omitempty"`
+	Waiters        int       `json:"waiters,omitempty"`
 }
 
 // handleLock 处理 /api/v1/locks/{id}[/{action}]。
