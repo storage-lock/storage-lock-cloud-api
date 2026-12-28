@@ -66,6 +66,10 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("/api/v1/endpoints/best", s.handleBestEndpoint)
 	mux.HandleFunc("/api/v1/locks", s.withTenant(s.handleList))
 	mux.HandleFunc("/api/v1/locks/", s.withTenant(s.handleLock))
+	// 协调原语（信号量/队列/once/计数器/限流），契约见 coordination.go 顶部注释。
+	for _, primitive := range []string{"semaphore", "queue", "once", "counter", "ratelimit"} {
+		mux.HandleFunc("/api/v1/"+primitive+"/", s.withTenant(s.handleCoordination))
+	}
 	mux.HandleFunc("/api/v1/", func(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, "not_found", "unknown endpoint")
 	})
@@ -298,6 +302,9 @@ type acquireRequest struct {
 	Mode    string `json:"mode,omitempty"`
 	TTL     string `json:"ttl,omitempty"`
 	Wait    bool   `json:"wait,omitempty"`
+	// Fair 为 true 时走 FairLock：按锁记录里的排队顺序发放，跨越请求的公平性。
+	// 与 storage-lock-http-api 的 AcquireRequest.Fair 语义一致。
+	Fair bool `json:"fair,omitempty"`
 }
 
 type acquireResult struct {
@@ -343,19 +350,27 @@ func (s *Server) acquire(w http.ResponseWriter, r *http.Request, tenantID, id st
 
 	ctx := r.Context()
 	readMode := strings.EqualFold(req.Mode, "read")
+	fair := req.Fair && !readMode
 	if !req.Wait {
 		// 立即返回，避免一个慢请求占住服务端资源。
 		ctx, cancel := timeoutCtx(ctx, 5*time.Second)
 		defer cancel()
-		if readMode {
+		switch {
+		case readMode:
 			err = lock.TryRLock(ctx, owner)
-		} else {
+		case fair:
+			// 非等待 + fair：只试一次且不插队，没轮到自己是 409（ErrNotYourTurn）。
+			err = fairTryLock(ctx, s.store, &s.options, ttl, fullLockID(tenantID, id), owner)
+		default:
 			err = lock.TryLock(ctx, owner)
 		}
 	} else {
-		if readMode {
+		switch {
+		case readMode:
 			err = lock.RLock(ctx, owner)
-		} else {
+		case fair:
+			err = fairLock(ctx, s.store, &s.options, ttl, fullLockID(tenantID, id), owner)
+		default:
 			err = lock.Lock(ctx, owner)
 		}
 	}
@@ -557,6 +572,38 @@ func (s *Server) handleList(w http.ResponseWriter, r *http.Request) {
 		views = append(views, v)
 	}
 	writeJSON(w, http.StatusOK, views)
+}
+
+// ---- 公平锁 ----
+
+// fairLockOptions 返回 FairLock 用的配置：它自己维护等待队列，同时沿用请求里的 ttl。
+func fairLockOptions(base *storage_lock.StorageLockOptions, ttl time.Duration, lockID string) *storage_lock.StorageLockOptions {
+	options := *base
+	options.LockId = lockID
+	options.DisableWatchDog = true
+	if ttl > 0 {
+		options.LeaseExpireAfter = ttl
+	}
+	return &options
+}
+
+// fairLock 用 FairLock 阻塞获取：调用方按登记顺序排队，不靠一起 CAS 抢。
+// 与 storage-lock-http-api 的 acquireFairly 是同一实现路径。
+func fairLock(ctx context.Context, store storage.Storage, base *storage_lock.StorageLockOptions, ttl time.Duration, lockID, owner string) error {
+	fair, err := storage_lock.NewFairLockWithOptions(store, fairLockOptions(base, ttl, lockID))
+	if err != nil {
+		return err
+	}
+	return fair.Lock(ctx, owner)
+}
+
+// fairTryLock 用 FairLock 只尝试一次：还没轮到自己时返回 ErrNotYourTurn。
+func fairTryLock(ctx context.Context, store storage.Storage, base *storage_lock.StorageLockOptions, ttl time.Duration, lockID, owner string) error {
+	fair, err := storage_lock.NewFairLockWithOptions(store, fairLockOptions(base, ttl, lockID))
+	if err != nil {
+		return err
+	}
+	return fair.TryLock(ctx, owner)
 }
 
 // ---- 辅助 ----

@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+### 新增
+
+- **协调原语端点**：`/api/v1/{semaphore,queue,once,counter,ratelimit}/...`，
+  与 `storage-lock-http-api` 的 `/coordination/...` 同构（同一套语义与错误映射）。
+  名字落在 `tenant/<id>/{primitive}/{name}` 之下，容量/限流参数用
+  `declare` 显式声明并写进存储（多节点共用同一份结论），未声明的名字 404。
+- **`acquire` 支持 `fair`**：与 HTTP API 的 `AcquireRequest.Fair` 同一实现路径
+  （`NewFairLockWithOptions` + `TryLock`/`Lock`）。契约与示例见 README
+  「协调原语 API」一节，端到端测试见 `coordination_test.go` / `TestCloudFairAcquire`。
+
+### 变更
+
+- 新增依赖 `github.com/storage-lock/go-storage-lock-coordination`。
+
 ## v0.2.2
 
 - 修复 SQLite DSN 分隔符写成 `(` 的 bug（会导致 WAL/busy_timeout 全部失效，

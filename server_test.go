@@ -83,6 +83,50 @@ func TestUnauthenticatedRejected(t *testing.T) {
 
 // TestForgedTenantIDIsIgnored 验证请求体里塞别人的 tenant_id 没有用——
 // 服务端只认 secret 派生的 id。
+// TestCloudFairAcquire 验证 fair 参数与 storage-lock-http-api 的行为一致：
+// fair 锁按锁记录里的登记顺序发放，非 fair 的抢占者进不去；
+// 非等待模式下没轮到自己立即 409（ErrLockBusy），请求本身必须被接受而不是 400。
+func TestCloudFairAcquire(t *testing.T) {
+	srv := newTestServer(t)
+	_, secret := newTenant(t, srv)
+
+	holder := doCoord(t, srv, http.MethodPost, "/api/v1/locks/fair-demo/acquire", secret,
+		`{"owner_id":"holder","fair":true,"ttl":"5s"}`)
+	require.Equal(t, http.StatusOK, holder.Code, holder.Body.String())
+
+	// 非等待 + fair：只试一次，失败必须是 409（锁被占），不是 400（参数被拒）。
+	try := doCoord(t, srv, http.MethodPost, "/api/v1/locks/fair-demo/acquire", secret,
+		`{"owner_id":"b","fair":true}`)
+	require.Equal(t, http.StatusConflict, try.Code, try.Body.String())
+	require.Contains(t, try.Body.String(), "lock_busy")
+	// 非 fair 的抢占者也同样被拒：公平锁不让插队。
+	intruder := doCoord(t, srv, http.MethodPost, "/api/v1/locks/fair-demo/acquire", secret,
+		`{"owner_id":"c"}`)
+	require.Equal(t, http.StatusConflict, intruder.Code, intruder.Body.String())
+
+	// fair + wait：登记进等待队列，等 holder 释放后按登记顺序拿到。
+	var acquired atomic.Bool
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		waiter := doCoord(t, srv, http.MethodPost, "/api/v1/locks/fair-demo/acquire", secret,
+			`{"owner_id":"b","fair":true,"wait":true,"ttl":"5s"}`)
+		if waiter.Code == http.StatusOK {
+			acquired.Store(true)
+			_ = doCoord(t, srv, http.MethodPost, "/api/v1/locks/fair-demo/release", secret, `{"owner_id":"b"}`)
+		}
+	}()
+	require.Eventually(t, func() bool {
+		listed := doCoord(t, srv, http.MethodGet, "/api/v1/locks/fair-demo/waiters", secret, "")
+		return strings.Contains(listed.Body.String(), `"b"`)
+	}, 2*time.Second, 10*time.Millisecond, "waiter B never joined the fair queue")
+
+	release := doCoord(t, srv, http.MethodPost, "/api/v1/locks/fair-demo/release", secret, `{"owner_id":"holder"}`)
+	require.Equal(t, http.StatusOK, release.Code, release.Body.String())
+	<-done
+	require.True(t, acquired.Load(), "fair waiter must be granted after release")
+}
+
 func TestForgedTenantIDIsIgnored(t *testing.T) {
 	srv := newTestServer(t)
 	_, secretA := newTenant(t, srv)

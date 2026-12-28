@@ -136,7 +136,7 @@ Python 客户端会自动做这件事，某个节点挂了会跳过。
 |---|---|---|
 | POST | `/api/v1/tenant` | 领取租户，**唯一不需要凭据的接口** |
 | GET | `/api/v1/endpoints` | 节点清单 |
-| POST | `/api/v1/locks/{id}/acquire` | 获取锁，body `{"owner_id","mode","ttl","wait"}` |
+| POST | `/api/v1/locks/{id}/acquire` | 获取锁，body `{"owner_id","mode","ttl","wait","fair"}` |
 | POST | `/api/v1/locks/{id}/renew` | 续租 |
 | POST | `/api/v1/locks/{id}/release` | 释放（或 `DELETE /api/v1/locks/{id}?owner_id=`） |
 | GET | `/api/v1/locks/{id}` | 查看持有者、租约、等待队列 |
@@ -148,6 +148,76 @@ Python 客户端会自动做这件事，某个节点挂了会跳过。
 `429` 限流（带 `Retry-After`）/ `400` 请求体问题。
 
 `ttl` 必须在 **4s ~ 24h** 之间（核心库要求租期大于 3s 的安全余量）。
+
+`fair`：为 `true` 时走公平锁，按锁记录里的登记顺序发放，`false`/缺省的抢占者不能插队。
+与 `storage-lock-http-api` 的 `AcquireRequest.Fair` 是同一实现路径；`fair+wait` 会阻塞
+到轮到自己为止（受请求超时约束），`fair` 单独使用则"没轮到自己立即 409"。
+
+## 协调原语 API
+
+五类原语与 `storage-lock-http-api` 的 `/coordination/...` 逐字同构（同一套语义、
+同一张错误映射表），差别只有两处，都是公网多租户服务的固有约束：
+
+1. **所有名字落在本租户的命名空间下**（`tenant/<id>/{primitive}/{name}`），
+   与 `/locks` 共用同一套 `X-Tenant-Secret` 鉴权，别人的凭证动不了你的许可；
+2. **容量与限流参数必须显式声明**，且落在存储里（多节点共用同一份结论）。
+   未声明的名字是 `404`，不会由第一个请求"顺手"定容量。
+
+```bash
+H='X-Tenant-Secret: <secret>'
+B=https://locks.example.com
+
+# 信号量：先声明容量，再拿许可
+curl -s -H "$H" $B/api/v1/semaphore/workers/declare -d '{"capacity":2}'      # 201
+curl -s -H "$H" $B/api/v1/semaphore/workers/acquire -d '{"ttl":"30s"}'      # 201 permit_id
+curl -s -H "$H" $B/api/v1/semaphore/workers/renew  -d '{"permit_id":"..."}' # 200
+curl -s -H "$H" $B/api/v1/semaphore/workers/release -d '{"permit_id":"..."}'# 200
+
+# 队列
+curl -s -H "$H" $B/api/v1/queue/jobs/push  -d '{"id":"job-1","payload":"x"}' # 201
+curl -s -H "$H" $B/api/v1/queue/jobs/claim -d '{"owner":"c1","ttl":"30s"}'  # 201 / 404 空队
+curl -s -H "$H" $B/api/v1/queue/jobs/ack   -d '{"id":"job-1","owner":"c1"}' # 200
+
+# 单次任务（全租户只成功执行一次）
+curl -s -H "$H" $B/api/v1/once/migrate/run      -d '{"owner":"a1","ttl":"30s"}' # 201 run_id
+curl -s -H "$H" $B/api/v1/once/migrate/complete -d '{"run_id":"..."}'           # 200
+curl -s -H "$H" $B/api/v1/once/migrate/run      -d '{"owner":"a1"}'             # 404 已执行
+
+# 计数器
+curl -s -H "$H" $B/api/v1/counter/visits/add -d '{"delta":1}'   # 201 value
+curl -s -H "$H" $B/api/v1/counter/visits                        # 200 value
+
+# 限流
+curl -s -H "$H" $B/api/v1/ratelimit/api/declare -d '{"rate":5,"burst":5}' # 201
+curl -s -H "$H" $B/api/v1/ratelimit/api/take    -d '{"tokens":1}'        # 201 / 429
+```
+
+完整端点表（与 HTTP API 的表格逐项对应）：
+
+| 方法 | 路径 | 请求体 | 成功 | 失败 |
+|---|---|---|---|---|
+| POST | `/api/v1/semaphore/{name}/declare` | `{"capacity"}` | `201` | `409` 与已有声明不一致 |
+| POST | `/api/v1/semaphore/{name}/acquire` | `{"ttl"}` | `201 {"permit_id","slot_id","fencing_token"}` | `409` 满载；`404` 未声明 |
+| POST | `/api/v1/semaphore/{name}/renew` | `{"permit_id"}` | `200 {"renewed","ttl"}` | `409` 凭证失效 |
+| POST | `/api/v1/semaphore/{name}/release` | `{"permit_id"}` | `200 {"released"}` | `409` 凭证失效 |
+| GET | `/api/v1/semaphore/{name}` | — | `200 {"capacity","declared"}` | — |
+| POST | `/api/v1/queue/{name}/push` | `{"id","payload"}` | `201` | `409` 同 id 仍在排队 |
+| POST | `/api/v1/queue/{name}/claim` | `{"owner","ttl"}` | `201 {"id","payload","owner","fencing_token"}` | `404` 空队列 |
+| POST | `/api/v1/queue/{name}/ack` | `{"id","owner"}` | `200` | `409` owner 不符 |
+| POST | `/api/v1/queue/{name}/cancel` | `{"id","owner"}` | `200` | `409` owner 不符 |
+| GET | `/api/v1/queue/{name}/peek` | — | `200 [{"id","payload"}]` | — |
+| POST | `/api/v1/once/{task}/run` | `{"owner","ttl"}` | `201 {"run_id","owner","fencing_token"}` | `409` 忙；`404` 已执行 |
+| POST | `/api/v1/once/{task}/complete` | `{"run_id"}` | `200` | `409` 执行权丢失；`404` 已完成 |
+| POST | `/api/v1/once/{task}/abandon` | `{"run_id"}` | `200` | `409` 执行权丢失 |
+| GET | `/api/v1/counter/{name}` | — | `200 {"value"}` | — |
+| POST | `/api/v1/counter/{name}/add` | `{"delta"}`（`inc`/`dec` 亦可用） | `201 {"value"}` | `400` 参数非法 |
+| POST | `/api/v1/ratelimit/{name}/declare` | `{"rate","burst"}` | `201` | `409` 与已有声明不一致 |
+| POST | `/api/v1/ratelimit/{name}/take` | `{"tokens"}` | `201 {"taken"}` | `429` 额度不足；`404` 未声明 |
+| POST | `/api/v1/ratelimit/{name}/refill` | `{"tokens"}` | `200` | `404` 未声明 |
+| GET | `/api/v1/ratelimit/{name}` | — | `200 {"tokens","rate","burst"}` | — |
+
+限值：信号量容量 `1..1000`；限流 `rate 1..100000` token/s、`burst rate..1000000`；
+名字 ≤200 字符且不能含 `/`；`permits`/`run_id` 是不透明凭证，跨请求携带。
 
 ## 客户端
 
