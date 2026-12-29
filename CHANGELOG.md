@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+暂无。
+
+## v0.3.0
+_发布日期：2026-12-30_
+
 ### 新增
 
 - **协调原语端点**：`/api/v1/{semaphore,queue,once,counter,ratelimit}/...`，
@@ -18,6 +23,7 @@
   `Semaphore.AdoptPermit` / `OnceTask.AdoptRun`（无状态服务端从凭证重建句柄），
   v0.2.0 没有这两个方法，`GOWORK=off` 构建会失败。同时带上上游队列顺序/payload
   跨租约与 `RateLimiter` 令牌饿死修复。
+
 
 ## v0.2.2
 
