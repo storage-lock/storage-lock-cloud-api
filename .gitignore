@@ -1,2 +1,6 @@
 # 构建产物
 storage-lock-cloud-api
+
+# Python 字节码/虚拟环境
+__pycache__/
+*.pyc

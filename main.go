@@ -179,7 +179,9 @@ func openStorage(ctx context.Context, path, remoteURL, remoteToken string) (stor
 		}
 		return rs, func() { _ = rs.Close(context.Background()) }, nil
 	}
-	if strings.TrimSpace(path) == "" {
+	// --data 的文档约定 "empty 表示仅内存"。此前只认空串，按文档传 --data empty
+	// 会去开一个名为 empty 的 SQLite 文件，在无 CGO 的构建里直接 fatal。
+	if p := strings.TrimSpace(path); p == "" || p == "empty" {
 		store := memory_storage.NewMemoryStorage()
 		return store, func() {}, nil
 	}

@@ -64,9 +64,11 @@ class CloudLock:
         secret = self._issue_secret()
         self.secret_file.parent.mkdir(parents=True, exist_ok=True)
         # 只给用户本人读写；secret 泄露等于别人能用你的租户。
-        os.chmod(self.secret_file.parent, 0o700)
+        # 只收紧自己创建的那层目录：自定义路径落在 /tmp、共享目录或别人的目录上时，
+        # chmod 会因不是属主而报 EPERM（/tmp 还带 sticky 位），此前会让客户端直接启动失败。
+        _chmod_own_only(self.secret_file.parent, 0o700)
         self.secret_file.write_text(secret, encoding="utf-8")
-        os.chmod(self.secret_file, 0o600)
+        _chmod_own_only(self.secret_file, 0o600)
         return secret
 
     def _issue_secret(self) -> str:
@@ -197,6 +199,21 @@ class CloudLock:
             if e.code == 409:
                 raise LockBusy(payload) from e
             raise
+
+
+def _chmod_own_only(path: Path, mode: int) -> None:
+    """只对属于自己的路径收紧权限；共享目录（如 /tmp）不是属主时静默跳过。"""
+    try:
+        st = path.lstat()
+    except OSError:
+        return
+    if st.st_uid != os.getuid():
+        return
+    try:
+        os.chmod(path, mode)
+    except OSError:
+        # 只读挂载点、文件系统不支持权限位等情形同样不该让客户端起不来
+        return
 
 
 def _parse_seconds(ttl: str) -> float:

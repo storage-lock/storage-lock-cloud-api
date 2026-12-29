@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"strings"
 	"testing"
 )
@@ -31,5 +32,21 @@ func TestSqlitePathAppendsToExistingQuery(t *testing.T) {
 	}
 	if !strings.Contains(got, "busy_timeout=5000") {
 		t.Errorf("追加后仍应包含并发参数: %s", got)
+	}
+}
+
+// TestOpenStorageEmptyMeansMemory 锁住 --data 文档约定："empty 表示仅内存"。
+// 此前只把空串当内存，按文档传 --data empty 会去建一个名为 empty 的 SQLite 文件；
+// 在 CGO_ENABLED=0 的构建里（没有 sqlite3 驱动）直接 fatal 退出。
+func TestOpenStorageEmptyMeansMemory(t *testing.T) {
+	for _, path := range []string{"", "  ", "empty", " empty "} {
+		store, closer, err := openStorage(context.Background(), path, "", "")
+		if err != nil {
+			t.Fatalf("path=%q should mean in-memory storage, got err: %v", path, err)
+		}
+		if store == nil {
+			t.Fatalf("path=%q returned nil storage", path)
+		}
+		closer()
 	}
 }
