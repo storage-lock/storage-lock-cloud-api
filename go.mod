@@ -8,7 +8,7 @@ require (
 	github.com/storage-lock/go-sqlite3-storage v0.1.0
 	github.com/storage-lock/go-storage v0.1.1
 	github.com/storage-lock/go-storage-lock v0.3.2
-	github.com/storage-lock/go-storage-lock-coordination v0.2.0
+	github.com/storage-lock/go-storage-lock-coordination v0.3.0
 	github.com/stretchr/testify v1.12.1
 )
 

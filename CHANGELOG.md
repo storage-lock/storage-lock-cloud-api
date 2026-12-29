@@ -14,7 +14,10 @@
 
 ### 变更
 
-- 新增依赖 `github.com/storage-lock/go-storage-lock-coordination`。
+- **依赖 `go-storage-lock-coordination` v0.2.0 → v0.3.0**：协调原语端点需要
+  `Semaphore.AdoptPermit` / `OnceTask.AdoptRun`（无状态服务端从凭证重建句柄），
+  v0.2.0 没有这两个方法，`GOWORK=off` 构建会失败。同时带上上游队列顺序/payload
+  跨租约与 `RateLimiter` 令牌饿死修复。
 
 ## v0.2.2
 
