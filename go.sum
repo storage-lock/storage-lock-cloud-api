@@ -62,6 +62,8 @@ github.com/storage-lock/go-storage-lock-coordination v0.2.0 h1:8lKB+0/Gf/l5Efmcs
 github.com/storage-lock/go-storage-lock-coordination v0.2.0/go.mod h1:gVj51Cjg64CMXa5O4jl9lQDBykwRhHhgNSKpy3VKvAI=
 github.com/storage-lock/go-storage-lock-coordination v0.3.0 h1:Wnj3+GJV2xVwRbDHWB07f/hsZc0sOrb1AWLtZfgng8c=
 github.com/storage-lock/go-storage-lock-coordination v0.3.0/go.mod h1:gVj51Cjg64CMXa5O4jl9lQDBykwRhHhgNSKpy3VKvAI=
+github.com/storage-lock/go-storage-lock-coordination v0.3.1 h1:9V/ZgTw/hWG2Clqg8xPiqAOcL3a3L5nrB7JHL1TAtc4=
+github.com/storage-lock/go-storage-lock-coordination v0.3.1/go.mod h1:2QIsj48zKfU5dsgJjQpZ6nMZiYo2MbLCrFyWTjfIg9U=
 github.com/storage-lock/go-storage-test-helper v0.0.3 h1:y8B24zJkQaI7uYOW2MTBIHTZXbRpkEG6rS1XMWAttjs=
 github.com/storage-lock/go-storage-test-helper v0.0.3/go.mod h1:Zn6YIq0r0pmK+naGUhRhb7TqTEFDjoU+25yIugt9iAw=
 github.com/storage-lock/go-utils v0.0.2 h1:pdacTOlD+AHqwWVmDqZLcjKF+7p8TjsmlvZ9bmmkIfE=
