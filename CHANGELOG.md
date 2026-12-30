@@ -2,7 +2,12 @@
 
 ## Unreleased
 
-暂无。
+### 修复
+
+- 队列 payload 不再丢失：go-storage-lock 升到 v0.3.8（v0.3.2 缺「抢占过期锁时保留 Extra」修复，
+  队列元素内容放在 `Extra` 里跨租约存活，导致 `TestCloudQueueLifecycle` 拿到空 payload）。
+  go-storage 一并升到 v0.2.0。
+
 
 ## v0.3.0
 _发布日期：2026-12-30_
