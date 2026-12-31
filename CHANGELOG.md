@@ -3,6 +3,7 @@
 ## Unreleased
 
 - ci: workflow 改用 `go-version-file` 读取 go.mod 的 Go 版本，不再写死 1.23/1.25
+- ci: workflow 增加每周 `schedule` 触发（周一 03:00 UTC），上游依赖发新版后可自动发现下游退化
 
 ## v0.3.1
 _发布日期：2026-12-30_
