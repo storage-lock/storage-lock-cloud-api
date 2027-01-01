@@ -47,6 +47,22 @@ curl -X POST https://locks.example.com/api/v1/tenant
 | 慢客户端占住连接 | Read/Write/Idle 超时 + 单次存储操作超时 |
 | 资源耗尽 | systemd `MemoryMax=256M`、低权限用户、`ProtectSystem=strict` |
 
+## 监听地址：默认只绑回环
+
+不传 `--addr`（也没设 `STORAGE_LOCK_ADDR`）时，服务监听 `127.0.0.1:8080`。
+
+这个服务把锁数据对外暴露，鉴权只有租户 HMAC key，没有别的防线。早期默认值是
+`:8080`（全网卡监听）——一条默认命令就能把锁库摊到公网上，属于部署事故级的默认值，
+已改掉。对外提供服务请二选一：
+
+- **经反向代理（推荐）**：保持默认回环，由 `deploy/nginx.conf` 承接 TLS 与鉴权；
+  网关自己监听 `127.0.0.1`，外部只打网关。
+- **直接对外**：显式 `--addr 0.0.0.0:8080`（或 `STORAGE_LOCK_ADDR=0.0.0.0:8080`），
+  并自行承担防火墙/ACL 的责任；启动日志会打印 `loopback_only=false`，未配 TLS
+  时还会额外 warn 一条明文暴露警告。
+
+启动日志里的 `"loopback_only"` 字段可以直接核对实际生效的监听范围。
+
 ## 三种存储后端
 
 | 模式 | 参数 | 适用 |

@@ -23,7 +23,10 @@ RUN (command -v apk >/dev/null && apk add --no-cache ca-certificates tzdata || t
 COPY --from=build /out/cloud-api /usr/local/bin/cloud-api
 USER locks
 VOLUME ["/data"]
+# EXPOSE 只是文档性声明，不代表真的对外监听。容器内默认仍只绑回环
+# （与二进制默认值一致），要对外发布必须显式覆盖 STORAGE_LOCK_ADDR，
+# 例如 -e STORAGE_LOCK_ADDR=0.0.0.0:8080，并自行承担防火墙/反代的责任。
 EXPOSE 8080
-ENV STORAGE_LOCK_ADDR=":8080" \
+ENV STORAGE_LOCK_ADDR="127.0.0.1:8080" \
     STORAGE_LOCK_DATA="/data/locks.db"
 ENTRYPOINT ["/usr/local/bin/cloud-api"]

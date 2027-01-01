@@ -14,11 +14,11 @@ import (
 	"syscall"
 	"time"
 
+	memory_storage "github.com/storage-lock/go-memory-storage"
 	remote_client "github.com/storage-lock/go-remote-storage/client"
 	"github.com/storage-lock/go-remote-storage/metrics"
-	"github.com/storage-lock/go-storage"
-	memory_storage "github.com/storage-lock/go-memory-storage"
 	sqlite3_storage "github.com/storage-lock/go-sqlite3-storage"
+	"github.com/storage-lock/go-storage"
 	storage_lock "github.com/storage-lock/go-storage-lock"
 )
 
@@ -29,8 +29,18 @@ func main() {
 	}
 }
 
+// defaultListenAddr 是未指定 --addr 时的监听地址：只绑回环。
+//
+// 这个服务把锁数据对外暴露，鉴权只有租户 key（HMAC），没有其他防线。
+// 早期默认值 ":8080" 等于在全网卡监听——一条默认命令就能把锁库摊在公网上，
+// 属于部署事故级的默认值。对外提供服务有两种正确做法：
+//   - 显式传 --addr 0.0.0.0:8080（知道自己在做什么，通常前面还有防火墙）；
+//   - 保持回环，由 deploy/nginx.conf 里的反向代理对外承接 TLS 与鉴权。
+const defaultListenAddr = "127.0.0.1:8080"
+
 func run() error {
-	addr := flag.String("addr", envOr("STORAGE_LOCK_ADDR", ":8080"), "监听地址")
+	addr := flag.String("addr", envOr("STORAGE_LOCK_ADDR", defaultListenAddr),
+		"监听地址；默认 "+defaultListenAddr+"（仅回环），对外服务请显式指定或经反向代理")
 	dataPath := flag.String("data", envOr("STORAGE_LOCK_DATA", "locks.db"), "SQLite 数据文件路径；empty 表示仅内存（不持久化）；配了 --remote 时忽略")
 	remoteURL := flag.String("remote", envOr("STORAGE_LOCK_REMOTE", ""), "远程存储服务地址（go-remote-storage）；配置后优先于本地 SQLite")
 	remoteToken := flag.String("remote-token", envOr("STORAGE_LOCK_REMOTE_TOKEN", ""), "远程存储服务的访问令牌")
@@ -137,7 +147,13 @@ func run() error {
 
 	errCh := make(chan error, 1)
 	go func() {
-		logger.Info("listening", "addr", *addr, "tls", *tlsCert != "", "data", *dataPath)
+		loopbackOnly := isLoopbackListen(*addr)
+		logger.Info("listening", "addr", *addr, "tls", *tlsCert != "", "data", *dataPath,
+			"loopback_only", loopbackOnly)
+		if !loopbackOnly && *tlsCert == "" {
+			logger.Warn("非回环监听且未启用 TLS：锁数据会以明文暴露在网络上，请确认前面有反向代理或防火墙",
+				"addr", *addr)
+		}
 		var err error
 		if *tlsCert != "" && *tlsKey != "" {
 			err = httpServer.ListenAndServeTLS(*tlsCert, *tlsKey)
@@ -162,6 +178,30 @@ func run() error {
 		return fmt.Errorf("graceful shutdown: %w", err)
 	}
 	return nil
+}
+
+// isLoopbackListen 判断监听地址是否只绑回环。
+//
+// 空 host（如 ":8080"）在 Go 里表示全网卡，一律按非回环处理；
+// "localhost" 按回环处理；其余用 net.ParseIP 判断。
+func isLoopbackListen(addr string) bool {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		// 无法解析的地址（如纯端口数字）当作非回环，宁可多警告一次。
+		return false
+	}
+	host = strings.TrimSpace(host)
+	if host == "" {
+		return false
+	}
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	if ip == nil {
+		return false
+	}
+	return ip.IsLoopback()
 }
 
 // openStorage 打开持久化后端。
